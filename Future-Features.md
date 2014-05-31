@@ -1,0 +1,9 @@
+- Push notifications (team about to play in a match)
+ - Add Android Wear/Pebble integration
+- Offer links to webcasts of current events if they have a mobile viewing site/if the user has an app for the streaming platform installed (i.e. Ustream)
+- Offer ChromeCast support for streaming sites with HTML5 players
+- Take picture with device camera and suggest media for team
+- Bring in the “Insights” visuals, graphs, and charts
+- Background updates on event data when the app is backgrounded on that screen
+- Use Location services to more prominently feature an event the user is physically at?
+ - Or suggest nearby events to visit, for those that are new to the FIRST world
