@@ -4,7 +4,7 @@ This page is a guide for getting set up to debug the cloud portion of the app wi
 
 You first need a server running [The Blue Alliance](https://github.com/the-blue-alliance/the-blue-alliance) to test with. If you don't already have one, you can create a new Google App Engine project that you can deploy to.
 
-1. Go to [The Google Developer Console](console.developers.google.com/) and create a new project.
+1. Go to [The Google Developer Console](http://console.developers.google.com/) and create a new project.
 2. Once the project is created, go into the APIs and Auth section and make sure the following APIs are enabled for your project: "Google Cloud Messaging for Android" and "Google+ API"
 3. Next, you will have to generate some credentials to use. Under APIs and Auth, go to the "Credentials" section. Here, you will need to generate 2 OAuth client IDs. 
  - The first one is a Client ID for a web application.  Use you app engine's project URL (http://project-name.appspot.com) to fill in redirect URIs (https://project-name.appspot.com/oauth2callback) and Javascript Origins (https://project-name.appspot.com). 
