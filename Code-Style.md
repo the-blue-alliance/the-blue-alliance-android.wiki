@@ -1,3 +1,5 @@
-Currently, our code style is a bit all over the place, thought it's not a big priority right now since renaming/refactoring variables in Android Studio is very quick and can be done after we implement all the MVP features/code.
+We use the base [Android Code Style](https://github.com/android/platform_development/blob/master/ide/intellij/codestyles/AndroidStyle.xml)
 
-At the moment, the general consensus is that we won't be using [Hungarian notation](https://en.wikipedia.org/wiki/Hungarian_notation#Examples) (e.g. prefixing class variables with "m") as the [official Android code style guide suggests](http://source.android.com/source/code-style.html#follow-field-naming-conventions) since it gets in the way of readability and it's usually pretty obvious when things are member variables and when they aren't.
+When you set up Android Studio, copy `AndroidStyle.xml` into your config directory (on linux,
+`~/.AndroidStudioXX/config/codestyles/` and then open Settings -> Editor -> Code Style and in the
+ dropdown, select `AndroidStyle`.
