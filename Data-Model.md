@@ -1,16 +1,163 @@
-The application stores data locally in a SQLite Database. Content is fetched from the TBA API, stored, and later queried when rendering. 
+# Data Model
 
-The datafeed is powered by [RxJava](https://github.com/ReactiveX/RxJava), an implementation of the [Observer design pattern](https://en.wikipedia.org/wiki/Observer_pattern). For every "screen load", two events come through the Observable chain. The first is the result from querying the local database. This allows us to prioritize showing *some* content to the user ASAP (so there are not long-running spinners over network operations), which improves the UX in bad/nonexistent network situations often found at competitions. The second item to come through the Observable chain is the result from the corresponding API request. This way, we can just update the display when new data comes in. We also store the incoming data locally for later access.
+The app uses a three-layer data model to separate API contracts, database schema, and UI-facing business logic.
 
-To see how the whole process comes together, also read the [Data Flow](https://github.com/the-blue-alliance/the-blue-alliance-android/wiki/Data-Flow) page
+## The three layers
 
-## API
-All information is fetched from the [TBA API](http://thebluealliance.com/apidocs/). We rely heavily on [OkHttp](http://square.github.io/okhttp/) and [Retrofit](http://square.github.io/retrofit/) to interface with the API. We also rely on OkHttp's Cache features, which will uses `Cache-Control` and `If-Modified-Since` HTTP headers to hit the server smartly and only transfer the full response when it is not cached locally or has changed. We can hit the API frequently, because Google's App Engine Edge Cache can take care of many requests (especially when content is unchanged), so we don't flood the server with a large number of small requests.
+```
+DTOs (API)  →  Entities (Room)  →  Domain Models (UI)
+```
 
-## Database
-Each model that the code defines (Event, Team, Match, etc.) has its own table in the database. Each table extends [ModelTable](https://github.com/the-blue-alliance/the-blue-alliance-android/blob/master/android/src/main/java/com/thebluealliance/androidclient/database/ModelTable.java) which defines some basic operations to be performed on that table. These operations include inserting a row, and updating an existing row. Each parameter of a model has its own column in the model's database table (the datatypes for this all have to be primitive types). Additionally, each model class contains static query methods, which allow the caller to pass through a SQL-like query (it basically allows you to get specific models from the database while specifying a WHERE clause). 
+| Layer | Location | Purpose |
+|-------|----------|---------|
+| **DTOs** | `data/remote/dto/` | Match the TBA API JSON shape. Deserialized by KotlinX Serialization. |
+| **Entities** | `data/local/entity/` | Define the Room database schema. Stored in SQLite. |
+| **Domain models** | `domain/model/` | Clean data classes consumed by ViewModels and Compose UI. |
 
-This approach reduces redundant code, since each table class can share code and defining a new table only requires a definition of the required constants (e.g. column names).
+Conversion between layers uses extension functions in `data/mappers/Mappers.kt`.
 
-### Search
-There are also two additional tables used for search. These two tables store the search keywords for each event model and each team model. We want these tables to remain separate from the main model tables (especially because there's minimal redundancy) because we need the search tables to contain a full dataset always (because, y'know, searching), while the model tables are never guaranteed to contain any fields associated with the model.
+## DTOs
+
+DTOs use `@Serializable` and `@SerialName` to map the TBA API's snake_case JSON keys to camelCase Kotlin properties. Fields default to `null` for optional API data.
+
+```kotlin
+@Serializable
+data class EventDto(
+    val key: String,
+    val name: String,
+    @SerialName("event_code") val eventCode: String,
+    val year: Int,
+    @SerialName("short_name") val shortName: String? = null,
+    @SerialName("event_type") val eventType: Int? = null,
+    val district: DistrictDto? = null,
+    val webcasts: List<WebcastDto>? = null,
+    // ...
+)
+```
+
+**DTOs:** `TeamDto`, `EventDto`, `MatchDto`, `AwardDto`, `RankingDto` (with `RankingItemDto`), `EventAllianceDto`, `DistrictDto`, `DistrictRankingDto`, `MediaDto`, `EventDistrictPointsDto`, `WebcastDto`, `MatchVideoDto`, `ApiStatusDto`
+
+## Entities
+
+Entities use Room's `@Entity` annotation with string primary keys matching TBA key format (e.g., `"2024cmp"`, `"frc254"`). Complex fields like lists and nested objects are stored as JSON strings.
+
+```kotlin
+@Entity(tableName = "matches")
+data class MatchEntity(
+    @PrimaryKey val key: String,
+    val eventKey: String,
+    val compLevel: String,
+    val matchNumber: Int,
+    val setNumber: Int,
+    val redTeamKeys: String,      // Comma-separated: "frc254,frc1678,frc971"
+    val redScore: Int,
+    val blueTeamKeys: String,     // Comma-separated
+    val blueScore: Int,
+    val scoreBreakdown: String?,  // Full JSON object as string
+    val videos: String?,          // JSON array as string
+)
+```
+
+Some entities use composite primary keys for join-like tables:
+
+```kotlin
+@Entity(
+    tableName = "rankings",
+    primaryKeys = ["eventKey", "teamKey"],
+)
+data class RankingEntity(
+    val eventKey: String,
+    val teamKey: String,
+    val rank: Int,
+    // ...
+)
+```
+
+**Entities (13 total):** `TeamEntity`, `EventEntity`, `MatchEntity`, `AwardEntity`, `RankingEntity`, `AllianceEntity`, `DistrictEntity`, `DistrictRankingEntity`, `MediaEntity`, `EventTeamEntity`, `FavoriteEntity`, `SubscriptionEntity`, `EventDistrictPointsEntity`
+
+## Domain models
+
+Domain models are plain Kotlin data classes with no framework annotations. They use richer types than entities — for example, `List<String>` instead of comma-separated strings, and `List<Webcast>` instead of JSON strings.
+
+```kotlin
+data class Match(
+    val key: String,
+    val eventKey: String,
+    val compLevel: String,
+    val matchNumber: Int,
+    val setNumber: Int,
+    val redTeamKeys: List<String>,
+    val blueTeamKeys: List<String>,
+    val redScore: Int,
+    val blueScore: Int,
+    val winningAlliance: String?,
+    val scoreBreakdown: String? = null,
+    val videos: String? = null,
+    // ...
+)
+```
+
+Computed properties are defined as extension functions:
+
+```kotlin
+/** Short label for list rows, e.g. "Q1", "SF2-1", "F1-1" */
+val Match.shortLabel: String get() = when (compLevel) {
+    "qm" -> "Q$matchNumber"
+    "sf" -> "SF$setNumber-$matchNumber"
+    "f"  -> "F$setNumber-$matchNumber"
+    else -> "$compLevel$setNumber-$matchNumber"
+}
+```
+
+**Domain models:** `Team`, `Event`, `Match`, `Award`, `Alliance`, `Ranking`, `District`, `DistrictRanking`, `Media`, `Favorite`, `Subscription`, `EventDistrictPoints`, `Webcast`
+
+## Mapping pattern
+
+All conversions are extension functions in `data/mappers/Mappers.kt`:
+
+- **`DtoType.toEntity()`** — converts an API response object to a Room entity
+- **`EntityType.toDomain()`** — converts a Room entity to a domain model
+
+```kotlin
+// DTO → Entity: flatten nested objects, serialize lists to JSON strings
+fun EventDto.toEntity() = EventEntity(
+    key = key,
+    name = name,
+    eventCode = eventCode,
+    year = year,
+    district = district?.key,                            // Extract nested key
+    webcasts = webcasts?.let { json.encodeToString(it) }, // Serialize to JSON
+    // ...
+)
+
+// Entity → Domain: deserialize JSON strings back to typed collections
+fun EventEntity.toDomain() = Event(
+    key = key,
+    name = name,
+    eventCode = eventCode,
+    year = year,
+    district = district,
+    webcasts = webcasts?.let { raw ->
+        try {
+            json.decodeFromString<List<WebcastDto>>(raw).map {
+                Webcast(type = it.type, channel = it.channel, file = it.file)
+            }
+        } catch (_: Exception) { emptyList() }
+    } ?: emptyList(),
+    // ...
+)
+```
+
+**Common mapping patterns:**
+
+| Pattern | Example |
+|---------|---------|
+| Direct field copy | `key = key`, `name = name` |
+| Field rename | `teamNumber` (DTO) → `number` (Entity) |
+| Nested object → key | `district: DistrictDto` → `district: String` (key only) |
+| List → JSON string | `webcasts: List<WebcastDto>` → `webcasts: String` |
+| List → comma-separated | `teamKeys: List<String>` → `redTeamKeys: String` |
+| One-to-many expansion | `AwardDto.toEntities()` → multiple `AwardEntity` rows (one per recipient) |
+| JSON string → typed list | `webcasts: String` → `webcasts: List<Webcast>` |
+
+JSON deserialization in `toDomain()` mappers is wrapped in try-catch, defaulting to empty collections on failure.
